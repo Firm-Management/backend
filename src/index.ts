@@ -4,6 +4,7 @@ import cors from "cors";
 import authRoutes from "./routes/authRoutes";
 import firmRoutes from "./routes/firmRoutes";
 import transactionRoutes from "./routes/transactionRoutes";
+import inventoryRoutes from "./routes/inventoryRoutes";
 
 const app = express();
 
@@ -15,6 +16,7 @@ app.use(express.json()); // For parsing application/json
 app.use("/api/auth", authRoutes); // Register the authentication routes
 app.use("/api/transactions", transactionRoutes);
 app.use("/api/firms", firmRoutes);
+app.use("/api/inventory", inventoryRoutes);
 
 // MongoDB connection
 // RUN THIS COMMAND TO CONNECT MONGO
