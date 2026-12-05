@@ -1,118 +1,93 @@
 import express from "express";
 import authenticate from "../middleware/authenticate";
-import Inventory from "../models/Inventory";
-import { items } from "../json/ratelist";
-const { v4: uuidv4 } = require("uuid");
+import { items_old as items } from "../json/ratelist";
+import { v4 as uuidv4 } from "uuid";
 
 const router = express.Router();
 
-// ✅ Get all inventory items for logged-in user
-router.get("/", authenticate, async (req, res) => {
-  try {
-    const userId = req.body.userDetails.id;
-    const items = await Inventory.find({ userId });
-    res.json({ data: items, message: "Inventory fetched successfully." });
-  } catch (error) {
-    res.status(500).json({ message: "Error fetching inventory.", error });
-  }
+// In-memory inventory
+// items may not have an 'id' property in their type, so use a loose any[] type
+let inventory: any[] = [...items];
+
+// ✅ Get all items
+router.get("/", authenticate, (req, res) => {
+  res.json({
+    data: inventory,
+    message: "Inventory fetched successfully.",
+  });
 });
 
-// ✅ Get single item by id
-router.get("/:id", authenticate, async (req, res): Promise<any> => {
-  try {
-    const userId = req.body.userDetails.id;
-    const item = await Inventory.findOne({ id: req.params.id, userId });
-    if (!item) return res.status(404).json({ message: "Item not found" });
-    res.json(item);
-  } catch (error) {
-    res.status(500).json({ message: "Error fetching item.", error });
-  }
-});
+// ✅ Get single item
+router.get("/:id", authenticate, (req, res) => {
+  const item = inventory.find(
+    (i) =>
+      i.id === req.params.id ||
+      i.articleNo === req.params.id
+  );
 
-// ✅ Add new inventory item
-router.post("/", authenticate, async (req, res) => {
-  try {
-    const userId = req.body.userDetails.id;
-    const newItem = new Inventory({
-      ...req.body,
-      userId,
-      id: Date.now(), // simple unique ID
+  if (!item) {
+    res.status(404).json({
+      message: "Item not found",
     });
-    await newItem.save();
-    res.status(201).json(newItem);
-  } catch (error) {
-    res.status(400).json({ message: "Error adding item", error });
+    return;
   }
+
+  res.json(item);
+});
+
+// ✅ Add item
+router.post("/", authenticate, (req, res) => {
+  const newItem = {
+    ...req.body,
+    id: uuidv4(),
+  };
+
+  inventory.push(newItem);
+
+  res.status(201).json(newItem);
 });
 
 // ✅ Update item
-router.put("/:id", authenticate, async (req, res): Promise<any> => {
-  try {
-    const userId = req.body.userDetails.id;
-    const updated = await Inventory.findOneAndUpdate(
-      { id: req.params.id, userId },
-      req.body,
-      { new: true }
-    );
-    if (!updated) return res.status(404).json({ message: "Item not found" });
-    res.json(updated);
-  } catch (error) {
-    res.status(400).json({ message: "Error updating item", error });
+router.put("/:id", authenticate, (req, res) => {
+  const index = inventory.findIndex(
+    (i) =>
+      i.id === req.params.id ||
+      i.articleNo === req.params.id
+  );
+
+  if (index === -1) {
+    res.status(404).json({
+      message: "Item not found",
+    });
+    return;
   }
+
+  inventory[index] = {
+    ...inventory[index],
+    ...req.body,
+  };
+
+  res.json(inventory[index]);
 });
 
 // ✅ Delete item
-router.delete("/:id", authenticate, async (req, res): Promise<any> => {
-  try {
-    const userId = req.body.userDetails.id;
-    const deleted = await Inventory.findOneAndDelete({
-      id: req.params.id,
-      userId,
+router.delete("/:id", authenticate, (req, res) => {
+  const index = inventory.findIndex(
+    (i) =>
+      i.id === req.params.id ||
+      i.articleNo === req.params.id
+  );
+
+  if (index === -1) {
+    res.status(404).json({
+      message: "Item not found",
     });
-    if (!deleted) return res.status(404).json({ message: "Item not found" });
-    res.status(204).send();
-  } catch (error) {
-    res.status(500).json({ message: "Error deleting item", error });
+    return;
   }
+
+  inventory.splice(index, 1);
+
+  res.status(204).send();
 });
-
-async function insertInventoryFromJson(userId: string) {
-  try {
-    if (!items || !Array.isArray(items)) {
-      throw new Error("Invalid JSON format: 'items' array missing.");
-    }
-
-    // ✅ Find existing articleNos for this user
-    const existing = await Inventory.find({ userId }, "articleNo");
-    const existingSet = new Set(existing.map((i) => i.articleNo));
-
-    // ✅ Keep only new unique articles
-    const newItems = items.filter((item) => !existingSet.has(item.articleNo));
-    const bulkItems = newItems.map((item, index) => ({
-      ...item,
-      price: item?.price || 0,
-      userId,
-      id: uuidv4(),
-    }));
-    console.log({ bulkItems }, "bulkItems");
-
-    if (bulkItems.length === 0) {
-      console.log("⚠️ No new unique items to insert for this user.");
-      return [];
-    }
-
-    const createdItems = await Inventory.insertMany(bulkItems);
-
-    console.log(
-      `✅ ${createdItems.length} unique items inserted successfully.`
-    );
-    return createdItems;
-  } catch (error) {
-    console.error("❌ Error inserting inventory from JSON:", error);
-    throw error;
-  }
-}
-
-// insertInventoryFromJson("d432b9eb-61fa-49ba-8f8c-cca308019684");
 
 export default router;
